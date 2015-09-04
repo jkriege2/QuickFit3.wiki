@@ -52,5 +52,13 @@
 ## 3D Image Stack Viewer
  ![SplashScreen](https://raw.githubusercontent.com/jkriege2/QuickFit3/master/screenshots/screen_3dviewer.png)
 
- 
+## Linux: Using QF3 to control a lightsheet microscope
+ ![SplashScreen](https://raw.githubusercontent.com/jkriege2/QuickFit3/master/screenshots/linux_screen_spimcontrol.png)
+
+## Linux: The image stack plugin on Linux
+ ![SplashScreen](https://raw.githubusercontent.com/jkriege2/QuickFit3/master/screenshots/linux_screen_imagestack.png)
+
+## Linux: The FCS Fit plugin on Linux
+ ![SplashScreen](https://raw.githubusercontent.com/jkriege2/QuickFit3/master/screenshots/linux_screen_fcsfit.png)
+
  
