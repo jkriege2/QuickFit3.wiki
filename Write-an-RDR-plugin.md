@@ -191,6 +191,8 @@ Second we have to provide factory methods to create editor widgets for this data
 >            return NULL;
 >        }
 
+The RDR editor widget is implemented in `QFRDRCurveDataEditor`, which is explained in the next chapter.
+
 As you can see it is in principle possible to provide more than one editor widget. If several widgets are available, they are displayed in multiple tabs inside the RDR editor (see e.g. the fcs-plugin, where the first editor display the ACFs and the second the countrate-traces, while a third editor provides an FCCS overlay plot).
 
 
@@ -249,4 +251,207 @@ Here are two example implementations of these access functions:
 >            return QVector<double>();
 >        }
 
-Finally we only have to provide two functions to read the curves from the files (when initializing the object) and to write back the curve properties to the project (when the user clicks save).
+## Data Reading/Writing From/To Project&Files
+
+Finally we only have to provide two functions to read the curves from the files (when initializing the object) and to write back the curve properties to the project (when the user clicks save). This functionality is implemented in two methods:
+
+>       /** \brief write the contents of the object to a XML file */
+>       virtual void intWriteData(QXmlStreamWriter& w);
+>       /** \brief read in external data files <b>and</b> data stored in the project file <b>IMPLEMENT IN CHILD CLASSES!</b>
+>        *
+>        * If \a e is \c NULL then this method should only read the datafiles already saved in the files property.
+>        */
+>       virtual void intReadData(QDomElement* e=NULL);
+
+The function `intReadData(e)` reads the data from a `QDomElement e` in the project XML-DOM. In addition it uses the QFProperties to store additional meta-data (remember how these were set when add a new RDR, as described above!). NOte that most of these properties are stored with an invisible-flag, so they are neither editable by, nor visible to the user, when he runs QuickFit. Visible properties are displayed towards the bottom of the first tab in an RDR editor window!
+
+>     void QFRDRCurveData::intReadData(QDomElement* e) {
+>        // free any old memory
+>        clearCurves();
+>        // read the datatype
+>        QString datatype=getQFProperty("FILETYPE", "CSV_INTERNAL").toString().toUpper().trimmed();
+>        // read curves parameters
+>        char colsep=qfGetFirstChar(getQFProperty("csv_column_separator", ",").toString(), ',').toLatin1();
+>        char decsep=qfGetFirstChar(getQFProperty("decimal_separator", ".").toString(), '.').toLatin1();
+>        char commentstart=qfGetFirstChar(getQFProperty("comment_start", "#").toString(), '#').toLatin1();
+>        QString headstart=getQFProperty("header_start", ",").toString();
+>        QList<int> colXL=stringToIntList(getQFProperty("column_x", "0").toString(), 0);
+>        QList<int> colYL=stringToIntList(getQFProperty("column_y", "1").toString(), 1);
+>        QList<int> colXErrL=stringToIntList(getQFProperty("column_xerr", "-1").toString(), -1);
+>        QList<int> colYErrL=stringToIntList(getQFProperty("column_yerr", "-1").toString(), -1);
+>        QList<bool> logXL=stringToBoolList(getQFProperty("logx", "false").toString(), false);
+>        QList<bool> logYL=stringToBoolList(getQFProperty("logy", "false").toString(), false);
+>        QStringList curveTypeL=getQFProperty("curvetype", QStringList("points")).toStringList();
+>        QStringList nameL=getQFProperty("curvename").toStringList();
+>        QStringList xlabelL=getQFProperty("xlabel", QStringList()).toStringList();
+>        QStringList ylabelL=getQFProperty("ylabel", QStringList()).toStringList();
+
+Each QFProperty is a QVariant, so it may be converted directly to e.g. a string or QStringList. For some properties, QLIst<int> or QList<bool> are required, so we use special conversion methods from the libquickfit to do the conversion from a QString to the desired final type (e.g. `stringToIntList()`  splits a string like `1,2,3,4` into a QList<int> with the entries 1, 2, 3, 4).
+
+Then the function has to read the actual data for the curves from different sources (depending on the property "FILETYPE", stored in the variable `datatype`. In the simplest case, the data comes from external (an) CSV-file(s). Then `datatype=="CSV"` and the function executes this code:
+
+>     if (datatype=="CSV") {
+>        QStringList files=getFiles();
+>        if (files.size()==1 && (colXL.size()>1 || colYL.size()>1)) {
+>            QFTableModel* table=new QFTableModel();
+>            table->setReadonly(false);
+>            if (table->readCSV(files[0], colsep, decsep, headstart, commentstart)) {
+>                table->setReadonly(true);
+>                for (int i=0; i<colXL.size(); i++) {
+>                    CurveData cd;
+>                    cd.table=table;
+>                    cd.xcolumn=colXL.value(i,-1);
+>                    cd.ycolumn=colYL.value(i,-1);
+>                    cd.xerrorcolumn=colXErrL.value(i,-1);
+>                    cd.yerrorcolumn=colYErrL.value(i,-1);
+>                    cd.logX=logXL.value(i, false);
+>                    cd.logY=logYL.value(i, false);
+>                    cd.xlabel=xlabelL.value(i, xlabelL.value(0, cd.table->getColumnTitle(cd.xcolumn)));
+>                    cd.ylabel=xlabelL.value(i, ylabelL.value(0, cd.table->getColumnTitle(cd.ycolumn)));
+>                    cd.name=nameL.value(i, tr("%1 - columns %2/%4 vs. %3/%5").arg(QFileInfo(files[0]).fileName()).arg(cd.xcolumn).arg(cd.ycolumn).arg(cd.xerrorcolumn).arg(cd.yerrorcolumn));
+>                    cd.type=QFRDRCurvesInterfaceStringToCurveType(curveTypeL.value(i, curveTypeL.value(0,"points")));
+>                    curves.append(cd);
+>                }
+>            } else {
+>                delete table;
+>                setError(tr("Error while reading data from CSV file '%1':\n   ERROR PARSING FILE!").arg(files[0]));
+>                return ;
+>            }
+>        } else if (files.size()>=1){
+>            for (int i=0; i<files.size(); i++) {
+>                CurveData cd;
+>                cd.table=new QFTableModel();
+>                cd.table->setReadonly(false);
+>                if (cd.table->readCSV(files[i], colsep, decsep, headstart, commentstart)) {
+>                    cd.table->setReadonly(true);
+>                    cd.xcolumn=colXL.value(i,colXL.value(0,-1));
+>                    cd.ycolumn=colYL.value(i,colYL.value(0,-1));
+>                    cd.xerrorcolumn=colXErrL.value(i,colXErrL.value(0,-1));
+>                    cd.yerrorcolumn=colYErrL.value(i,colYErrL.value(0,-1));
+>                    cd.logX=logXL.value(i, logXL.value(0, false));
+>                    cd.logY=logYL.value(i, logYL.value(0, false));
+>                    cd.name=nameL.value(i, nameL.value(0, tr("%1 - columns %2/%4 vs. %3/%5").arg(QFileInfo(files[i]).fileName()).arg(cd.xcolumn).arg(cd.ycolumn).arg(cd.xerrorcolumn).arg(cd.yerrorcolumn)));
+>                    cd.xlabel=xlabelL.value(i, xlabelL.value(0, cd.table->getColumnTitle(cd.xcolumn)));
+>                    cd.ylabel=xlabelL.value(i, ylabelL.value(0, cd.table->getColumnTitle(cd.ycolumn)));
+>                    cd.type=QFRDRCurvesInterfaceStringToCurveType(curveTypeL.value(i, curveTypeL.value(0, "points")));
+>                    curves.append(cd);
+>                } else {
+>                    delete cd.table;
+>                    clearCurves();
+>                    setError(tr("Error while reading data from CSV file '%1':\n   ERROR PARSING FILE!").arg(files[i]));
+>                    return ;
+>                }
+>            }
+>        } else {
+>            setError(tr("Error while reading data for RDR '%1':\n   NO FILES ARE ASSOCIATEDC TO THIS RDR!").arg(getName()));
+>            return ;
+>        }
+
+Now we have to distinguish two cases:
+1. There is one file, but `column_x` or `column_y` (and possibly the other properties) contains a list of integer numbers. This means that for each pair of entries in these lists represents one curve, which is based on the same file. E.g. if the lists are `X: 0,3,5` and `Y: 1,4,6`, then we have three curves, one of columns 0vs.1, one of column 3vs.4 and one of 5vs.6. This is covered by the branch `if (files.size()==1 && (colXL.size()>1 || colYL.size()>1)) { ... }`. 
+2. The other case are multiple files with either single-numbers for `column_x` and `column_y`, or lists for each. In the first case, the same columns are read from different files and each file corresponds to its own curve. In the second case, columns are specified specifically for each file.
+
+Note: In both cases, if a value is missing in any of the properties lists, the first entry in these lists is used as a default. If this is missing also (or the list is totally empty), a pre-defined default value is used!
+
+ALso Note: Errors are reported by calling `setError()` which sets the error-state of the QFRawDataRecord and stores an error message, which is automatically written to the project LOG and displayed to the user!
+
+The second source of data is `datatype=="CSV_INTERNAL"`. This case is equivalent to one file with multiple curves, but the data is not read from a file, but from the project-XML, or (if empty) from the QFProperty "CSV":
+
+>        QString csv;
+>        if (e) {
+>            QDomElement te=e->firstChildElement("internal_csv");
+>            csv=te.text();
+>        }
+>        if (csv.isEmpty()) {
+>            csv=getQFProperty("CSV", "").toString();
+>        }
+
+Such a string, containing data can be read using `QFTableModel::fromCSV()`. The full source-code of this Branch is:
+
+>     } else if (datatype=="CSV_INTERNAL") {
+>         QString csv;
+>         if (e) {
+>             QDomElement te=e->firstChildElement("internal_csv");
+>             csv=te.text();
+>         }
+>         if (csv.isEmpty()) {
+>             csv=getQFProperty("CSV", "").toString();
+>         }
+>         if (csv.size()>0) {
+>             QFTableModel* table=new QFTableModel();
+>             table->setReadonly(false);
+>             if (table->fromCSV(csv, colsep, decsep, headstart, commentstart,0,0,true)) {
+>                 table->setReadonly(true);
+>                 for (int i=0; i<colXL.size(); i++) {
+>                     CurveData cd;
+>                     cd.table=table;
+>                     cd.xcolumn=colXL.value(i,-1);
+>                     cd.ycolumn=colYL.value(i,-1);
+>                     cd.xerrorcolumn=colXErrL.value(i,-1);
+>                     cd.yerrorcolumn=colYErrL.value(i,-1);
+>                     cd.logX=logXL.value(i, false);
+>                     cd.logY=logYL.value(i, false);
+>                     cd.xlabel=xlabelL.value(i, xlabelL.value(0, cd.table->getColumnTitle(cd.xcolumn)));
+>                     cd.ylabel=xlabelL.value(i, ylabelL.value(0, cd.table->getColumnTitle(cd.ycolumn)));
+>                     cd.name=nameL.value(i, tr("columns %1/%3 vs. %2/%4").arg(cd.xcolumn).arg(cd.ycolumn).arg(cd.xerrorcolumn).arg(cd.yerrorcolumn));
+>                     cd.type=QFRDRCurvesInterfaceStringToCurveType(curveTypeL.value(i, curveTypeL.value(0,"points")));
+>                     curves.append(cd);
+>                 }
+>             } else {
+>                 delete table;
+>                 setError(tr("Error while reading internal CSV data for RDR '%1':\n   ERROR PARSING DATA!").arg(getName()));
+>                 return ;
+>             }
+>         } else {
+>             setError(tr("Error while reading internal CSV data for RDR '%1':\n   NO DATA PROVIDED IN PROJECT!").arg(getName()));
+>             return;
+>         }
+>     } else {
+>         setError(tr("Error while reading data for RDR '%1':\n   UNKNOWN DATATYPE '%2'!").arg(getName()).arg(datatype));
+>         return;
+>     }
+
+
+When storing a curve-RDR we only have to save the meta-data, as the actual curve-data cannot be editor. Therefore the method `` is significantly simpler. However it uses some custom macros to save some repeated writing. They basically collect a given property from all curves and store them as a QStringList or a list of ints/strings:
+
+>        #define COLLECTSTRINGCURVEPROPS(prop,pname) { \
+>            QStringList lst; \
+>            for (int i=0; i<curves.size(); i++) {\
+>                lst<<curves[i].prop;\
+>            } \
+>            setQFProperty(pname,lst,false,false);\
+>        }
+>        #define COLLECTINTCURVEPROPS(prop,pname) { \
+>            QStringList lst; \
+>            for (int i=0; i<curves.size(); i++) {\
+>                lst<<QString::number(curves[i].prop);\
+>            } \
+>            setQFProperty(pname,lst.join(","),false,false);\
+>        }
+>        #define COLLECTBOOLCURVEPROPS(prop,pname) { \
+>            QStringList lst; \
+>            for (int i=0; i<curves.size(); i++) {\
+>                lst<<(curves[i].prop?"true":"false");\
+>            } \
+>            setQFProperty(pname,lst.join(","),false,false);\
+>        }
+>        #define COLLECTCURVETYPECURVEPROPS(prop,pname) { \
+>            QStringList lst; \
+>            for (int i=0; i<curves.size(); i++) {\
+>                lst<<QFRDRCurvesInterfaceCurveTypeToString(curves[i].prop);\
+>            } \
+>            setQFProperty(pname,lst,false,false);\
+>        }
+ 
+Here is the actual writer function:
+       
+>        void QFRDRCurveData::intWriteData(QXmlStreamWriter& /*w*/) {
+>            COLLECTSTRINGCURVEPROPS(name, "curvename");
+>            COLLECTSTRINGCURVEPROPS(xlabel, "xlabel");
+>            COLLECTSTRINGCURVEPROPS(ylabel, "ylabel");
+>            COLLECTCURVETYPECURVEPROPS(type, "curvetype");
+>            COLLECTINTCURVEPROPS(xcolumn, "column_x");
+>            COLLECTINTCURVEPROPS(ycolumn, "column_y");
+>            COLLECTINTCURVEPROPS(xerrorcolumn, "column_xerr");
+>            COLLECTINTCURVEPROPS(yerrorcolumn, "column_yerr");
+>        }
