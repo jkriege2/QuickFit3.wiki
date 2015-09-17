@@ -525,7 +525,7 @@ It disconnects all widgets, clears the QComboBox that display the list of availa
 >            ui->edtLabelY->setText(m->curvesGetYLabel(curve));
 >            ui->chkLogX->setChecked(m->curvesGetLogX(curve));
 >            ui->chkLogY->setChecked(m->curvesGetLogY(curve));
->            ui->cmbCurve->setCurrentIndex((int)m->curvesGetType(curve));
+>            ui->cmbType->setCurrentIndex((int)m->curvesGetType(curve));
 >        
 >            // disable plot-updates while we edit the plot data
 >            ui->plotter->set_doDrawing(false);
