@@ -597,6 +597,7 @@ The last functionw e need in the editor class is a slot that is called when the 
 >            int curve=ui->cmbCurve->currentIndex();
 >            if (curve>=0) {
 >                m->curvesSetName(curve, ui->edtName->text());
+>                if (curve>=0 && curve<ui->cmbCurve->count()) ui->cmbCurve->setItemText(curve, ui->edtName->text());
 >                m->curvesSetXLabel(curve, ui->edtLabelX->text());
 >                m->curvesSetYLabel(curve, ui->edtLabelY->text());
 >                m->curvesSetLogX(curve, ui->chkLogX->isChecked());
