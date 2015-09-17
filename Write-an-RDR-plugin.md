@@ -2,11 +2,11 @@ This tutorial describes how to write qn RDR plugin for QuickFit. The plugin will
 
 The result of this tutorial is the plugin in `plugins/qfrdrcurve/`
 
-## Create plugin backbone
-1. run the bash script `doc/plugin_template_projects/QFRawDataRecord/instance.sh`
+# Create plugin backbone
+1. run the bash script `doc/plugin_template_projects/QFRawDataRecord_withUI/instance.sh`
       1. class name `QFRDRCurve`
       2. plugin id: `curves` 
-      3. Now the script generates a subfolder `qfrdrcurve` with the plugin project files Initially three classes are created `QFRDRCurvePlugin` in 'qfrdrcurve.h/cpp' which represents the plugin and serves as a factory-class for the actual RDR-objects. The class `QFRDRCurveData` in `qfrdrcurve_data.h/cpp` represents an RDR object class. Finally `QFRDRCurveDataEditor` in `qfrdrcurve_dataeditor.h/cpp`  represents an editor widget, which displays the data in the RDR-editor. The file `qfrdrcurve.pro` is the qmake-project for this plugin and `qfrdrcurve.qrc` contains the resources (e.g. icons from the sub-folder `images`). The sub-folder `help` finally contains the online-help for this plugin, with the main help in `help/curves.html` and a tutorial in `help/tutorial.html`, which is registered in `help/tutorial..ini`.
+      3. Now the script generates a subfolder `qfrdrcurve` with the plugin project files Initially three classes are created `QFRDRCurvePlugin` in 'qfrdrcurve.h/cpp' which represents the plugin and serves as a factory-class for the actual RDR-objects. The class `QFRDRCurveData` in `qfrdrcurve_data.h/cpp` represents an RDR object class. Finally `QFRDRCurveDataEditor` in `qfrdrcurve_dataeditor.h/cpp/ui`  represents an editor widget, which displays the data in the RDR-editor. The file `qfrdrcurve.pro` is the qmake-project for this plugin and `qfrdrcurve.qrc` contains the resources (e.g. icons from the sub-folder `images`). The sub-folder `help` finally contains the online-help for this plugin, with the main help in `help/curves.html` and a tutorial in `help/tutorial.html`, which is registered in `help/tutorial..ini`.
 2. copy the folder `qfrdrcurve` into the plugins folder of the Git-repository and add the following lines to `quickfit3.pro`:
 
 >     SUBDIRS += plg_qfrdrcurve
@@ -14,7 +14,7 @@ The result of this tutorial is the plugin in `plugins/qfrdrcurve/`
 >     plg_qfrdrcurve.depends = lib libqf3widgets
 
 
-## Editing the plugin source-code in `qfrdrcurve.h/pp`
+# Editing the plugin source-code in `qfrdrcurve.h/pp`
 
 Now edit the file `qfrdrcurve.h`, which contains the main plugin and add the plugin metadata:
 
@@ -29,14 +29,14 @@ Now edit the file `qfrdrcurve.h`, which contains the main plugin and add the plu
 
 The file `qfrdrcurve.cpp` is already preset to perform its basic function (in addition to providing the plugin metadata):
 
-### RDR Object Factory Method
+## RDR Object Factory Method
 The following method is a factory method that generates a new RDR object of tzype `QFRDRCurveData` for a specified project. It is called internally by QuickFit!
 >     QFRawDataRecord* QFRDRCurvePlugin::createRecord(QFProject* parent) {
 >         // factory method: create a QFRawDataRecord objectof the type of this plugin (QFRDRCurveData)
 >         return new QFRDRCurveData(parent);
 >     }
 
-### RDR Menu Entry:
+## RDR Menu Entry:
 The following function registers an action into the 'Insert Raw Data Record' submenu that inserts one of our curve RDRs:
 
 >     void QFRDRCurvePlugin::registerToMenu(QMenu* menu) {
@@ -154,3 +154,99 @@ The actual insertionof the curve RDRs is done in `QFRDRCurvePlugin::insertRecord
 In this function, first the user is asked for a set of files that he wants to insert. Currently only CSV-files are supported and for these the program opens a dialog in which the suer can select the CSV-parameters (column separator, decimal separator, ...) and choose the columns that he wants to read for the x-data, y-data and y-errors. Finally the function inserts new RDR objects into the project. Depending on the parameter `multi_file` all files are either summarized by a single RDR, or one RDR is generated per file. In both cases, the same CSV-parameters are used for all files. The multi-file RDR reads one curve from each file and represents it as a single curve. The single-file RDR reads one curve from the file, i.e. only contains a single curve.
 
 The list of files is directly given to the function `project->addRawData()`. It also receives a set of properties in `initParams`, which are used to tell the object about the CSV-parameters.
+
+# The RDR data representation in `QFRDRCurveData` in the files `qfrdrcurve_data.h/cpp`
+
+The class that is used to make curve RDR-objects has to be derived from `QFRawDataRecord` and is called `QFRDRCurveData` for this plugin. In addition it implements the interface `QFRDRCurvesInterface` to access a set of curves consisting of (x,y)-datapoints with optional errors in both directions. In addition the interface `QFRDRCurvesPropertiesEditInterface` is implemented, which allows to edit the curve metadata (names, axis-labels, ...). Both interfaces are defined in `lib/qfrdrcurvesinterface.h`. 
+
+## RDR object meta-data
+
+First of all, the class `QFRDRCurveData` need to define/implement some basic house-keeping functions. FIrst for the RDR meta-data (which is mostly the same as the plugin-metadata):
+
+>        /** \brief return type (short type string) */
+>        virtual QString getType() const { return "curves"; }
+>        /** \brief return type (longer type string, user readable) */
+>        virtual QString getTypeName() const { return tr("XY-Curves"); }
+>        /** \brief return a small icon (16x16) */
+>        virtual QIcon getSmallIcon() const { return QIcon(":/curves/qfrdrcurve_small.png"); }
+>        /** \brief return type description */
+>        virtual QString getTypeDescription() const { return getTypeName(); }
+>        /** \brief return a large icon (32x32) */
+>        virtual QIcon getLargeIcon() const { return QIcon(":/curves/qfrdrcurve.png"); }
+
+## Editor Factory Methods
+
+Second we have to provide factory methods to create editor widgets for this data:
+
+>        /** \brief returns the number of additional editor panes for this record */
+>        virtual int getEditorCount() { return 1; }
+>        /** \brief returns the name for the i-th editor pane */
+>        virtual QString getEditorName(int i) {
+>            if (i==0) return tr("XY-Curves editor");
+>            return QString("");
+>        }
+>        /** \brief create an object for the i-th editor pane */
+>        virtual QFRawDataEditor* createEditor(QFPluginServices* services,  QFRawDataPropertyEditor *propEditor, int i=0, QWidget* parent=NULL) {
+>            if (i==0) return new QFRDRCurveDataEditor(services, propEditor, parent);
+>            return NULL;
+>        }
+
+As you can see it is in principle possible to provide more than one editor widget. If several widgets are available, they are displayed in multiple tabs inside the RDR editor (see e.g. the fcs-plugin, where the first editor display the ACFs and the second the countrate-traces, while a third editor provides an FCCS overlay plot).
+
+
+##Internal Data representation
+
+Internally, `QFRDRCurveData` uses a list of simple structs to represent the curves and it uses the class QFTableModel from `lib/qftablemodel.h/cpp` to read data from CSV files. the latter represents a table of values (numbers, string, ...) and offers a lot of features. The struct is defined as follows:
+
+>         struct CurveData {
+>            CurveData();
+>            QPointer<QFTableModel> table;
+>            bool logX;
+>            bool logY;
+>            QString name;
+>            QString xlabel;
+>            QString ylabel;
+>            QFRDRCurvesInterface::CurveType type;
+>            int xcolumn;
+>            int xerrorcolumn;
+>            int ycolumn;
+>            int yerrorcolumn;
+>        };
+
+The interface `QFRDRCurvesInterface` offers these methods to access the data (note the correspondence between struct members and functions!):
+
+>        virtual int curvesGetCount() const;
+>        virtual QString curvesGetName(int index) const;
+>        virtual QVector<double> curvesGetX(int index) const;
+>        virtual QVector<double> curvesGetXError(int index) const;
+>        virtual QVector<double> curvesGetY(int index) const;
+>        virtual QVector<double> curvesGetYError(int index) const;
+>        virtual bool curvesGetLogX(int index) const;
+>        virtual bool curvesGetLogY(int index) const;
+>        virtual CurveType curvesGetType(int index) const;
+>        virtual QString curvesGetXLabel(int index) const;
+>        virtual QString curvesGetYLabel(int index) const;
+
+Here are two example implementations of these access functions:
+
+>        QString QFRDRCurveData::curvesGetName(int index) const
+>        {
+>            if (index>=0 && index<curves.size()) {
+>                return curves[index].name;
+>            }
+>            return QString();
+>        }
+        
+>        QVector<double> QFRDRCurveData::curvesGetX(int index) const
+>        {
+>            if (index>=0 && index<curves.size()) {
+>                int c=curves[index].xcolumn;
+>                const QFTableModel* m=curves[index].table;
+>                if (m && c>=0 && c<m->columnCount()) {
+>                    return m->getColumnDataAsNumbers(c);
+>                }
+>            }
+>            return QVector<double>();
+>        }
+
+Finally we only have to provide two functions to read the curves from the files (when initializing the object) and to write back the curve properties to the project (when the user clicks save).
