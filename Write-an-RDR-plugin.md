@@ -455,3 +455,161 @@ Here is the actual writer function:
 >            COLLECTINTCURVEPROPS(xerrorcolumn, "column_xerr");
 >            COLLECTINTCURVEPROPS(yerrorcolumn, "column_yerr");
 >        }
+
+# RDR Editor Widget
+Finally we are left with defining an editor widget for our new RDR, which is displayed in the RDR editor window (on the second tab). This widget is defined in the class `QFRDRCurveDataEditor` in the files `qfrdrcurve_dataeditor.h/cpp/ui`. This class is derived from `QFRawDataEditor`, which is a QWidget-decsendent that adds usefull methods to define an editor. We use the Qt-UI-editor to create a simple GUI, which is set up around a central `QFPlotter` widget, which will display the curves. ABove the widget, a QComboBox `cmbCurve` allows the user to select one of the available curves. Below the plot, several widgets allow to edit the plot meta-data.
+
+The class `QFRDRCurveDataEditor` implements two functions that react to major events for the widget:
+
+First the function `connectWidgets()` is called whenever the widget should display the contents of a different (or no) QFRawDataRecord:
+
+>        void QFRDRCurveDataEditor::connectWidgets(QFRawDataRecord* current, QFRawDataRecord* old) {
+>            // this functions connects to a new QFRawDataRecord which could also be NULL, so
+>            // you will have to connect and disconnect the signals! This is called whenever
+>            // a user navigates to the next record.
+>            // here is a basic skeleton:
+>            disConnectWidgets(false);
+>        
+>            QFRDRCurveData* m=qobject_cast<QFRDRCurveData*>(current); // check whether we have the right QFRawDataRecord class
+>        
+>            if (m) {
+>                // if so (and if current!=NULL anyways), fill the widget with the data
+>                rawDataChanged();
+>            } else {
+>                ui->plotter->clearGraphs();
+>            }
+>        }
+
+It uses `disConnectWidgets(false)` to disconnect any signal/slots that connect widgets and functions in this class (that e.g. react to user input). The it calls `rawDataChanged()` which updates the data in the widget. This function is calso connected to the SIGNAL 'rawDataChanged()' of the current `QFRawDataRecord`, which is emitted whenever the core data changes (and also by the `curveSet..()` functions that are used to edit the curve metadata!). This function has the following code:
+
+>        void QFRDRCurveDataEditor::rawDataChanged() {
+>            // emitted when the raw data changes 
+>        
+>            // check for correct RDR object in current
+>            QFRDRCurveData* m=qobject_cast<QFRDRCurveData*>(current);
+>            if (!m) return;
+>        
+>            // disconnect widgets, so we can edit their contents
+>            disConnectWidgets(false);
+>        
+>            // add new curves to cmbCurve
+>            ui->cmbCurve->clear();
+>            for (int i=0; i<m->curvesGetCount(); i++) {
+>                ui->cmbCurve->addItem(tr("%1: %2").arg(i+1).arg(m->curvesGetName(i)));
+>            }
+>            ui->cmbCurve->setCurrentIndex(m->getQFProperty("QFRDRCurveDataEditor/currentCurve", 0).toInt()); // read last curve
+>        
+>            // reconnect widgets
+>            disConnectWidgets(true);
+>        
+>            // update plot/widgets
+>            currentCurveChanged(ui->cmbCurve->currentIndex());
+>        }
+
+It disconnects all widgets, clears the QComboBox that display the list of available curves and fills it with the currently available curves again. Finally it calls `currentCurveChanged(ui->cmbCurve->currentIndex())`, which updates the actual metadata-widgets and the plot:
+
+>        void QFRDRCurveDataEditor::currentCurveChanged(int curve)
+>        {
+>            // check for correct RDR object in current
+>            QFRDRCurveData* m=qobject_cast<QFRDRCurveData*>(current);
+>            if (!m) return;
+>        
+>            disConnectWidgets(false);
+>        
+>            // store current curve (to a non-user-editable/visible QFProperty
+>            if (curve>=0) m->setQFProperty("QFRDRCurveDataEditor/currentCurve", curve, false, false);
+>        
+>            // set metadata widgets
+>            ui->edtName->setText(m->curvesGetName(curve));
+>            ui->edtLabelX->setText(m->curvesGetXLabel(curve));
+>            ui->edtLabelY->setText(m->curvesGetYLabel(curve));
+>            ui->chkLogX->setChecked(m->curvesGetLogX(curve));
+>            ui->chkLogY->setChecked(m->curvesGetLogY(curve));
+>            ui->cmbCurve->setCurrentIndex((int)m->curvesGetType(curve));
+>        
+>            // disable plot-updates while we edit the plot data
+>            ui->plotter->set_doDrawing(false);
+>            JKQTPdatastore* ds=ui->plotter->getDatastore();
+>        
+>            // clear plots and datastore
+>            ui->plotter->clearGraphs(true);
+>            ds->clear();
+>        
+>            // set plot properties
+>            ui->plotter->getXAxis()->set_axisLabel(m->curvesGetXLabel(curve));
+>            ui->plotter->getXAxis()->set_logAxis(m->curvesGetLogX(curve));
+>            ui->plotter->getYAxis()->set_axisLabel(m->curvesGetYLabel(curve));
+>            ui->plotter->getYAxis()->set_logAxis(m->curvesGetLogY(curve));
+>        
+>            // add new plot:
+>            switch(m->curvesGetType(curve)) {
+>                case QFRDRCurvesInterface::ctPoints: {
+>                        JKQTPxyLineErrorGraph* plt=new JKQTPxyLineErrorGraph(ui->plotter);
+>                        plt->set_drawLine(false);
+>                        plt->set_symbol(JKQTPfilledCircle);
+>                        plt->set_title(m->curvesGetName(curve));
+>                        if (m->curvesGetX(curve).size()>0) plt->set_xColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-data"));
+>                        if (m->curvesGetY(curve).size()>0) plt->set_yColumn(ds->addCopiedColumn(m->curvesGetY(curve), "y-data"));
+>                        if (m->curvesGetXError(curve).size()>0) plt->set_xErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-error"));
+>                        if (m->curvesGetYError(curve).size()>0) plt->set_yErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "y-error"));
+>                        ui->plotter->addGraph(plt);
+>                    } break;
+>                case QFRDRCurvesInterface::ctLines: {
+>                        JKQTPxyLineErrorGraph* plt=new JKQTPxyLineErrorGraph(ui->plotter);
+>                        plt->set_drawLine(true);
+>                        plt->set_symbol(JKQTPnoSymbol);
+>                        plt->set_title(m->curvesGetName(curve));
+>                        if (m->curvesGetX(curve).size()>0) plt->set_xColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-data"));
+>                        if (m->curvesGetY(curve).size()>0) plt->set_yColumn(ds->addCopiedColumn(m->curvesGetY(curve), "y-data"));
+>                        if (m->curvesGetXError(curve).size()>0) plt->set_xErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-error"));
+>                        if (m->curvesGetYError(curve).size()>0) plt->set_yErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "y-error"));
+>                        ui->plotter->addGraph(plt);
+>                    } break;
+>                case QFRDRCurvesInterface::ctBars: {
+>                        JKQTPbarHorizontalGraph* plt=new JKQTPbarHorizontalGraph(ui->plotter);
+>                        plt->set_title(m->curvesGetName(curve));
+>                        if (m->curvesGetX(curve).size()>0) plt->set_xColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-data"));
+>                        if (m->curvesGetY(curve).size()>0) plt->set_yColumn(ds->addCopiedColumn(m->curvesGetY(curve), "y-data"));
+>                        if (m->curvesGetXError(curve).size()>0) plt->set_xErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "x-error"));
+>                        if (m->curvesGetYError(curve).size()>0) plt->set_yErrorColumn(ds->addCopiedColumn(m->curvesGetX(curve), "y-error"));
+>                        ui->plotter->addGraph(plt);
+>                    } break;
+>             }
+>            
+>            // zoom full range and re-activate plotting and update plot
+>            ui->plotter->zoomToFit();
+>            ui->plotter->set_doDrawing(true);
+>            ui->plotter->update_plot();
+>        
+>            disConnectWidgets(true);
+>        }
+
+The last functionw e need in the editor class is a slot that is called when the user edits a text. It is:
+
+>        void QFRDRCurveDataEditor::curveMetadataEdited()
+>        {
+>            // check for correct RDR object in current
+>            QFRDRCurveData* m=qobject_cast<QFRDRCurveData*>(current);
+>            if (!m) return;
+>            // disconnect widgets
+>            disConnectWidgets(false);
+>            // write curve data
+>            int curve=ui->cmbCurve->currentIndex();
+>            if (curve>=0) {
+>                m->curvesSetName(curve, ui->edtName->text());
+>                m->curvesSetXLabel(curve, ui->edtLabelX->text());
+>                m->curvesSetYLabel(curve, ui->edtLabelY->text());
+>                m->curvesSetLogX(curve, ui->chkLogX->isChecked());
+>                m->curvesSetLogY(curve, ui->chkLogY->isChecked());
+>                m->curvesSetTypeI(curve, ui->cmbType->currentIndex());
+>            }
+>            // eat all intermediate events
+>            QApplication::processEvents();
+>            // reconnect widgets
+>            disConnectWidgets(true);
+>            // replot, as the plot may have changed:
+>            if (curve>=0) currentCurveChanged(curve);
+>        }
+
+# Example Data & Online-Help
+The `plugins/qfrdrcurve` directory contains a subdir `plugins/qfrdrcurve/examples`. This directory contains several test-dataset and example projects for this plugin. Its contents will be automatically installed by the QuickFit 3 installer 8on WIndows/MacOS X), if you bind the plugin into the QuickFit 3 main project!!!
