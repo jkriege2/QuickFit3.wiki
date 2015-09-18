@@ -614,3 +614,108 @@ The last functionw e need in the editor class is a slot that is called when the 
 
 # Example Data & Online-Help
 The `plugins/qfrdrcurve` directory contains a subdir `plugins/qfrdrcurve/examples`. This directory contains several test-dataset and example projects for this plugin. Its contents will be automatically installed by the QuickFit 3 installer 8on WIndows/MacOS X), if you bind the plugin into the QuickFit 3 main project!!!
+
+# Add parser functions that allow to access the curve-data
+In many cases it is convenient to be able to access the data from an RDR with functions in the internal expression parser `QFMathParser`, e.g. to read curve-data into a table. To register such functions, you simply have to define the function as a C-function `fParserFunction()` and then call
+
+>        QFMathParser::addGlobalFunction("parser_function_name", fParserFunction);
+
+when the plugin is initialized, i.e. add a function
+
+>        virtual void init();
+
+To the class `QFRDRCurvePlugin` and register all functions there. It is good practice to simply collect all these function in an additional CPP/H-file, e.g. `qfrdrcurveparserfunctions.h/cpp`. One typical parser function looks like this:
+
+>        // res is the function result, params is a vector of the function parameters and n is its count. 
+>        // The final parameter p is a pointer to the QFMathParser object that can e.g. be used for error reporting.
+>        void fCurve_getCount(qfmpResult &res, const qfmpResult *params, unsigned int n, QFMathParser *p)
+>        {
+>            // default return value is invalid
+>            res.setInvalid();
+>            // get a pointer to the current QFProject
+>            QFProject* p=QFPluginServices::getInstance()->getCurrentProject();
+>            if (p)  {
+>                // the first parameter has to be a number (qfmpDouble) and specifies the RDR ID
+>                int evalID=-1;
+>                if (n==1 && params[0].isUInt()) {
+>                    evalID=params[0].toInteger();
+>                    // get the specified RDR from the project and check whether it is a curve RDR (i.e. implements the interface QFRDRCurvesInterface)
+>                    QFRDRCurvesInterface* rdr=dynamic_cast<QFRDRCurvesInterface*>(p->getRawDataByID(evalID));
+>                    if (rdr ) {
+>                        // if all is OK, return the nuber of curves in the RDR
+>                        res.setDouble(rdr->curvesGetCount());
+>                    } else {
+>                        // report an error
+>                        parser->qfmpError(QObject::tr("curve_getcount(rdrid): the specified RDR is no curve record"));
+>                        res.setInvalid();
+>                        return;
+>                    }
+>                } else {
+>                    parser->qfmpError(QObject::tr("curve_getcount(rdrid) needs one unsigned integer arguments (%1 given)").arg(n));
+>                    res.setInvalid();
+>                    return;
+>                }
+>            }
+>        }
+
+This function returns the number of curves in a curve RDR. A second function will return the x-data of a specified curve in a given RDR:
+
+>        void fCurve_getDataX(qfmpResult &res, const qfmpResult *params, unsigned int n, QFMathParser *p)
+>        {
+>            res.setInvalid();
+>            QFProject* p=QFPluginServices::getInstance()->getCurrentProject();
+>            if (p)  {
+>                int RDRID=-1;
+>                if (n>=1 && n<=2 && params[0].type==qfmpDouble) {
+>                    RDRID=params[0].toInteger();
+>                    QFRDRCurvesInterface* rdr=dynamic_cast<QFRDRCurvesInterface*>(p->getRawDataByID(RDRID));
+>                    int curve=0;
+>                    if (n>=2 && params[1].type==qfmpDouble ) {
+>                        curve=params[1].toInteger();
+>                    } else  if (n<=0 || n>2){
+>                        parser->qfmpError(QObject::tr("curve_getx(rdrid, curve=0) requires 1-2  integer arguments (%1 given)").arg(n));
+>                        res.setInvalid();
+>                        return;
+>                    }
+>                    if (rdr && curve>=0 && curve<rdr->curvesGetCount()) {
+>                        res.setDoubleVec(rdr->curvesGetX(curve));
+>                    } else {
+>                        if (!rdr) {
+>                            parser->qfmpError(QObject::tr("curve_getx(rdrid, curve=0): the specified RDR is no curve record"));
+>                            res.setInvalid();
+>                            return;
+>                        } else if (!(curve>=0 && curve<rdr->curvesGetCount())) {
+>                            parser->qfmpError(QObject::tr("curve_getx(rdrid, curve=0): the specified curve (%1) is not available in the RDR (only %2 curves are available)").arg(channel).arg(rdr->curvesGetCount()));
+>                            res.setInvalid();
+>                            return;
+>                        }
+>                    }
+>                } else {
+>                    parser->qfmpError(QObject::tr("curve_getx(rdrid, curve=0) needs 1-2 integer arguments (%1 given)").arg(n));
+>                    res.setInvalid();
+>                    return;
+>                }
+>            }
+>        }
+
+
+This function basically works like the last one, but has an additrional optional parameter to specify a curve inside the RDR (default is 0):
+1. get a pointer to the current QFProject
+2. read the RDR ID from the function parameters
+3. get a pointer to the specified RDR and cast it to the QFRDRCurvesInterface interface, used to access the data
+4. now read the curve and check whether it is available in the RDR.
+5. if the curve and RDR are OK, return the X-data as vector, otherwise return an invalid result and emit an error message.
+
+The online-help for the parser function follows a special format. It is stored in the file `plugins/qfrdrcurve/help/parserreference/curves.html`. This file has to be referenced in a file `plugins/qfrdrcurve/help/parserref.inc` with the following contents that adds a link to the main parser function reference:
+
+>        <li><b><a href="$$plugin_info:helpdir:curves$$/parserreference/curve.html">Curve RDR data access</a></b></li>
+
+In addition, you have to add these lines to the function QFRDRCurvePlugin::init(), which finally registers the parser online-help directory:
+
+>            QFPluginServices::getInstance()->appendOrAddHTMLReplacement("qfmathparser_ref", QString("$$insert:%1/parserref.inc$$").arg(QFPluginServices::getInstance()->getPluginHelpDirectory(getID())));
+>            QStringList sl=QFPluginServices::getInstance()->getGlobalConfigValue("QFMathParser_ref").toStringList();
+>            sl.append(QFPluginServices::getInstance()->getPluginHelpDirectory(getID())+QString("/parserreference/"));
+>            QFPluginServices::getInstance()->setGlobalConfigValue("QFMathParser_ref", sl);           
+>            QFPluginServices::getInstance()->addQFMathParserRefernceDir(QFPluginServices::getInstance()->getPluginHelpDirectory(getID())+QString("/parserreference/"));
+
+The first line adds the `parserref.inc` file to the help replace `$$qfmathparser_ref$$`, which is used to display a list of all parser-reference help pages. The remaining four add the directory with the parser refernce HTML file to the central list of such directories.
