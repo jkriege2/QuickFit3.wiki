@@ -7,12 +7,13 @@ The result of this tutorial is the plugin in `plugins/qfrdrcurve/`
       1. class name `QFRDRCurve`
       2. plugin id: `curves` 
       3. Now the script generates a subfolder `qfrdrcurve` with the plugin project files Initially three classes are created `QFRDRCurvePlugin` in 'qfrdrcurve.h/cpp' which represents the plugin and serves as a factory-class for the actual RDR-objects. The class `QFRDRCurveData` in `qfrdrcurve_data.h/cpp` represents an RDR object class. Finally `QFRDRCurveDataEditor` in `qfrdrcurve_dataeditor.h/cpp/ui`  represents an editor widget, which displays the data in the RDR-editor. The file `qfrdrcurve.pro` is the qmake-project for this plugin and `qfrdrcurve.qrc` contains the resources (e.g. icons from the sub-folder `images`). The sub-folder `help` finally contains the online-help for this plugin, with the main help in `help/curves.html` and a tutorial in `help/tutorial.html`, which is registered in `help/tutorial..ini`.
-2. copy the folder `qfrdrcurve` into the plugins folder of the Git-repository and add the following lines to `quickfit3.pro`:
+2. copy the folder `qfrdrcurve` into the plugins folder of the Git-repository and add the following lines to `quickfit3.pro` (if you are a QuickFit main-developer):
 
->     SUBDIRS += plg_qfrdrcurve
->     plg_qfrdrcurve.subdir=./plugins/qfrdrcurve
->     plg_qfrdrcurve.depends = lib libqf3widgets
+        SUBDIRS += plg_qfrdrcurve
+        plg_qfrdrcurve.subdir=./plugins/qfrdrcurve
+        plg_qfrdrcurve.depends = lib libqf3widgets
 
+    If you are not a main developer, you can alternatively add these lines to the file ```userplugins.inc``` (create it if it does not exist yet and it will be evaluated automatically by ```quickfit3.pro```!)
 
 # Editing the plugin source-code in `qfrdrcurve.h/pp`
 
